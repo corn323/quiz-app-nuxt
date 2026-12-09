@@ -1,64 +1,45 @@
 <template>
-  <div>
-    <v-app>
-      <v-app-bar color="#202225" dark flat app>
-        <v-toolbar-title class="white--text text-h6 font-weight-bold">
-          {{ pageTitle }}
-        </v-toolbar-title>
-        <v-spacer></v-spacer>
-        <v-btn icon="mdi-home" to="/" color="white" />
-      </v-app-bar>
-      <v-main class="main-container">
-        <NuxtPage />
-      </v-main>
-      <v-footer color="#202225" app class="py-3">
-        <v-col class="text-center">
-          <span class="white--text text-caption">
-            &copy; 2024-2025
-            <a style="text-decoration: none; color: #7289DA;" href="https://web.corn323.com">玉米</a>製作
-          </span>
-        </v-col>
-        <v-btn icon="mdi-information" to="/introduction" color="white" />
-      </v-footer>
-    </v-app>
+  <div class="app-shell">
+    <AppTopbar />
+    <main class="app-main">
+      <NuxtPage />
+    </main>
+    <ToastHost />
+    <ConfirmHost />
   </div>
 </template>
 
-<script lang="ts" setup>
-import { useRoute } from 'vue-router';
-import { computed } from 'vue';
+<script setup lang="ts">
+import { onBeforeUnmount, onMounted } from 'vue'
 
-const route = useRoute();
+const { initTheme } = useTheme()
 
-const pageTitle = computed(() => {
-  switch (route.name) {
-    case 'add-question':
-      return '出題頁面';
-    case 'questions':
-      return '查詢頁面';
-    case 'examPaperGenerate':
-      return '考卷生成';
-    case 'introduction':
-      return '程式簡介';
-    default:
-      return '主頁面';
+function onKeydown(event: KeyboardEvent): void {
+  if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'n') {
+    event.preventDefault()
+    void navigateTo('/questions/new')
   }
-});
+}
+
+onMounted(() => {
+  void initTheme()
+  window.addEventListener('keydown', onKeydown)
+})
+onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 </script>
 
 <style>
-::-webkit-scrollbar {
-  display: none;
+.app-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
 }
 
-.main-container {
-  background-color: #36393F;
-  padding-top: 64px;
-  padding-bottom: 64px;
-}
-
-.v-application {
-  font-family: 'Roboto', sans-serif;
-  color: #DCDDDE;
+.app-main {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bg);
 }
 </style>

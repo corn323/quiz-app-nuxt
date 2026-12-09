@@ -1,65 +1,44 @@
-import fs from 'node:fs'
-import path from 'node:path'
-import process from 'node:process'
-import vuetify from 'vite-plugin-vuetify'
-import pkg from './package.json'
-
-fs.rmSync(path.join(__dirname, 'dist-electron'), { recursive: true, force: true })
-
-const viteElectronBuildConfig = {
-  build: {
-    minify: process.env.NODE_ENV === 'production',
-    rollupOptions: {
-      external: Object.keys('dependencies' in pkg ? pkg.dependencies : {}),
-    },
-  },
-  resolve: {
-    alias: {
-      '~': __dirname,
-    },
-  },
-}
-
-// https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
   ssr: false,
-  experimental: {
-    appManifest: false,
-  },
-  css: [
-    '@/src/assets/css/main.css',
-  ],
-  modules: [
-    'nuxt-electron', 'vuetify-nuxt-module', '@nuxtjs/mdc',
-    async (options, nuxt) => {
-      // @ts-expect-error: remove ts error
-      nuxt.hooks.hook('vite:extendConfig', config => config.plugins.push(
-        vuetify(),
-      ))
-    }
-  ],
-  vuetify: {
-    moduleOptions: {
-
-    },
-    vuetifyOptions: {}
-  },
-  electron: {
-    build: [
-      {
-        entry: 'electron/main.ts',
-        vite: viteElectronBuildConfig,
-      },
-      {
-        entry: 'electron/preload.ts',
-        onstart(options) {
-          // Notify the renderer process to reload the page when the preload-script is completely loaded
-          // Instead of restarting the entire electron app
-          options.reload()
+  srcDir: '.',
+  compatibilityDate: '2026-12-01',
+  devtools: { enabled: false },
+  css: ['katex/dist/katex.min.css', '~/assets/css/main.css'],
+  app: {
+    head: {
+      title: 'quiz-app-nuxt',
+      meta: [
+        { name: 'viewport', content: 'width=device-width, initial-scale=1' },
+        { name: 'color-scheme', content: 'dark light' },
+        ...(process.env.NODE_ENV === 'production'
+          ? [
+              {
+                'http-equiv': 'Content-Security-Policy',
+                'content':
+                  "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; media-src 'self' blob:",
+              },
+            ]
+          : []),
+      ],
+      script: [
+        {
+          tagPosition: 'head',
+          innerHTML:
+            "(function(){var t='dark';try{var q=new URLSearchParams(location.search).get('theme');t=(q==='light'||q==='dark')?q:(localStorage.getItem('app_theme')||'dark');}catch(e){}document.documentElement.dataset.theme=(t==='light')?'light':'dark';})();",
         },
-        vite: viteElectronBuildConfig,
-      },
-    ],
+      ],
+    },
+  },
+  typescript: {
+    strict: true,
+    typeCheck: false,
+  },
+  components: [
+    { path: '~/components', pathPrefix: false },
+  ],
+  vite: {
+    optimizeDeps: {
+      include: ['katex', 'mathlive', 'docx', 'pdfjs-dist'],
+    },
   },
 })
-

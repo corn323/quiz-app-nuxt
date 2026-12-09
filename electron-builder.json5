@@ -1,53 +1,38 @@
-/**
- * @see https://www.electron.build/configuration/configuration
- */
 {
-  "appId": "quiz_generator",
-  "asar": true,
-  "extraResources": [
-    "node_modules/.prisma/**/*",
-    "node_modules/@prisma/client/**/*",
-    "server/prisma/questions.db",
-    "server/prisma/schema.prisma"
+  appId: 'quiz_generator',
+  productName: 'quiz-app-nuxt',
+  directories: {
+    output: 'dist',
+    buildResources: 'build',
+  },
+  files: [
+    '.output/public/**/*',
+    'dist-electron/**/*',
+    'package.json',
   ],
-  "directories": {
-    "output": "release/${version}"
-  },
-  "files": [
-    ".output/**/*",
-    "dist-electron"
+  extraResources: [
+    { from: 'resources/ocr', to: 'ocr' },
   ],
-  "mac": {
-    "artifactName": "${productName}_${version}.${ext}",
-    "target": [
-      "dmg",
-      "dir"
-    ],
-    "icon": "icon.png"
+  asarUnpack: [
+    'dist-electron/ocr-worker.cjs',
+    'node_modules/onnxruntime-node/**/*',
+  ],
+  win: {
+    target: [{ target: 'nsis', arch: ['x64'] }],
+    icon: 'icon.ico',
   },
-  "win": {
-    "target": [
-      {
-        "target": "nsis",
-        "arch": [
-          "ia32",
-          "x64"
-        ]
-      },{
-        "target": "dir",  
-        "arch": [
-          "ia32",
-          "x64"
-        ]
-      }
-    ],
-    "icon": "icon.ico",
-    "artifactName": "${productName}_${version}.${ext}"
+  nsis: {
+    oneClick: false,
+    allowToChangeInstallationDirectory: true,
   },
-  "nsis": {
-    "oneClick": false,
-    "perMachine": false,
-    "allowToChangeInstallationDirectory": true,
-    "deleteAppDataOnUninstall": false
-  }
+  mac: {
+    target: [{ target: 'dmg', arch: ['arm64', 'x64'] }],
+    icon: 'icon.png',
+    category: 'public.app-category.education',
+  },
+  linux: {
+    target: ['AppImage'],
+    icon: 'icon.png',
+    category: 'Education',
+  },
 }

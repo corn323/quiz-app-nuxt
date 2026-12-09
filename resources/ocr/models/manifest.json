@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "models": [
+    {
+      "id": "rapid-latex-ocr",
+      "name": "RapidLaTeXOCR",
+      "version": "0.0.9-onnx",
+      "description": "以 LaTeX-OCR（pix2tex）架構訓練、轉換為 ONNX 的數學公式辨識模型。可在純 CPU 上執行，支援分數、根號、上下標、積分、求和、矩陣、希臘字母等印刷體公式。",
+      "license": "MIT (LaTeX-OCR) / Apache-2.0 (RapidLaTeXOCR)",
+      "config": {
+        "maxWidth": 672,
+        "maxHeight": 192,
+        "minWidth": 32,
+        "minHeight": 32,
+        "bosToken": 1,
+        "eosToken": 2,
+        "maxSeqLen": 512
+      },
+      "files": [
+        {
+          "name": "image_resizer.onnx",
+          "sizeBytes": 38967751,
+          "sha256": "e0b075c39700f64d50400f39c8fc186bbb3b5d84d31864008313f376603aca9d"
+        },
+        {
+          "name": "encoder.onnx",
+          "sizeBytes": 89008136,
+          "sha256": "01bf5dc25539ca0cd5b1bd29296ea495977a6ba5f629dc4178277809d26e5e7d"
+        },
+        {
+          "name": "decoder.onnx",
+          "sizeBytes": 50952726,
+          "sha256": "bd695497bf1b22279b7626f5916c79226e1e244c84355f8da7edfd2d921d0072"
+        },
+        {
+          "name": "tokenizer.json",
+          "sizeBytes": 24174,
+          "sha256": "1dc27b18d6a518d0d5ff3f4bb7bd98521fe80ad39e5b2a246d4109f1bb9d5019"
+        }
+      ]
+    }
+  ]
+}
