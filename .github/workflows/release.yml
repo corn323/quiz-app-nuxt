@@ -1,0 +1,273 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: '24'
+  PNPM_VERSION: '10.26.2'
+  OCR_MODEL_BASE_URL: https://huggingface.co/inYourOwnBrowser/rapid-latex-ocr-onnx/resolve/main
+  OCR_MODEL_IMAGE_RESIZER_SHA256: e0b075c39700f64d50400f39c8fc186bbb3b5d84d31864008313f376603aca9d
+  OCR_MODEL_ENCODER_SHA256: 01bf5dc25539ca0cd5b1bd29296ea495977a6ba5f629dc4178277809d26e5e7d
+  OCR_MODEL_DECODER_SHA256: bd695497bf1b22279b7626f5916c79226e1e244c84355f8da7edfd2d921d0072
+  OCR_MODEL_TOKENIZER_SHA256: 1dc27b18d6a518d0d5ff3f4bb7bd98521fe80ad39e5b2a246d4109f1bb9d5019
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify version and tag
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Validate tag matches package.json
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p "require('./package.json').version")"
+          echo "package.json version: ${VERSION}"
+
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            TAG="v${VERSION}"
+            if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
+              echo "::error::Tag ${TAG} already exists. Release is only triggered by pushing a new v* tag."
+              exit 1
+            fi
+            if [ "${GITHUB_REF}" != "refs/heads/main" ]; then
+              echo "::error::Manual release must be dispatched from main (got ${GITHUB_REF})."
+              exit 1
+            fi
+            echo "::notice::Manual run on main for version ${VERSION}; tag ${TAG} will be created by the release job."
+          else
+            if [ "${GITHUB_REF_TYPE}" != "tag" ]; then
+              echo "::error::Release must be triggered by a tag (got ${GITHUB_REF})."
+              exit 1
+            fi
+            TAG="${GITHUB_REF_NAME}"
+            echo "trigger tag: ${TAG}"
+            if [ "${TAG}" != "v${VERSION}" ]; then
+              echo "::error::Tag ${TAG} does not match package.json version v${VERSION}."
+              exit 1
+            fi
+            if gh release view "${TAG}" >/dev/null 2>&1; then
+              echo "::error::Release ${TAG} already exists. Refusing to overwrite an existing release."
+              exit 1
+            fi
+          fi
+
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  package:
+    name: Package ${{ matrix.label }}
+    needs: verify
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            label: Windows x64 (NSIS)
+            artifact: windows-x64
+            build_args: --win --x64
+          - os: macos-latest
+            label: macOS x64 (DMG)
+            artifact: macos-x64
+            build_args: --mac --x64
+          - os: macos-latest
+            label: macOS arm64 (DMG)
+            artifact: macos-arm64
+            build_args: --mac --arm64
+          - os: ubuntu-latest
+            label: Linux x64 (AppImage)
+            artifact: linux-x64
+            build_args: --linux --x64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Fetch OCR models
+        shell: bash
+        run: |
+          set -euo pipefail
+          MODEL_DIR="resources/ocr/models/rapid-latex-ocr"
+          mkdir -p "${MODEL_DIR}"
+          fetch() {
+            local name="$1"
+            local expected="$2"
+            curl -fL --retry 3 --retry-delay 5 -o "${MODEL_DIR}/${name}" "${OCR_MODEL_BASE_URL}/${name}"
+            local actual
+            actual="$(node -e "const c=require('node:crypto'),f=require('node:fs');process.stdout.write(c.createHash('sha256').update(f.readFileSync(process.argv[1])).digest('hex'))" "${MODEL_DIR}/${name}")"
+            if [ "${actual}" != "${expected}" ]; then
+              echo "::error::SHA-256 mismatch for ${name}: expected ${expected}, got ${actual}"
+              exit 1
+            fi
+            echo "${name}: OK (${actual})"
+          }
+          fetch image_resizer.onnx "${OCR_MODEL_IMAGE_RESIZER_SHA256}"
+          fetch encoder.onnx "${OCR_MODEL_ENCODER_SHA256}"
+          fetch decoder.onnx "${OCR_MODEL_DECODER_SHA256}"
+          fetch tokenizer.json "${OCR_MODEL_TOKENIZER_SHA256}"
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Test
+        run: pnpm test
+
+      - name: Build renderer and Electron main process
+        run: pnpm build:renderer && pnpm build:electron
+
+      - name: Package installer
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: pnpm exec electron-builder ${{ matrix.build_args }} --publish never
+
+      - name: Verify artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=()
+          case "${{ matrix.artifact }}" in
+            windows-x64) files=(dist/*.exe) ;;
+            macos-*) files=(dist/*.dmg) ;;
+            linux-x64) files=(dist/*.AppImage) ;;
+          esac
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "::error::No installer artifact found in dist/ for ${{ matrix.artifact }}"
+            exit 1
+          fi
+          for file in "${files[@]}"; do
+            size="$(wc -c < "${file}" | tr -d ' ')"
+            if [ "${size}" -lt 104857600 ]; then
+              echo "::error::${file} is suspiciously small (${size} bytes)"
+              exit 1
+            fi
+            echo "${file}: ${size} bytes"
+          done
+          if [ "${{ matrix.artifact }}" = "macos-x64" ] || [ "${{ matrix.artifact }}" = "macos-arm64" ]; then
+            if [ "${#files[@]}" -ne 1 ]; then
+              echo "::error::Expected exactly one DMG for ${{ matrix.artifact }}, found ${#files[@]}"
+              exit 1
+            fi
+          fi
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: quiz-app-${{ needs.verify.outputs.version }}-${{ matrix.artifact }}
+          path: |
+            dist/*.exe
+            dist/*.dmg
+            dist/*.AppImage
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    name: Create GitHub Release
+    needs: [verify, package]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Download all artifacts
+        uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Verify all platform artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          exe=(artifacts/*.exe)
+          dmg=(artifacts/*.dmg)
+          appimage=(artifacts/*.AppImage)
+          fail=0
+          [ "${#exe[@]}" -ge 1 ] || { echo "::error::Missing Windows x64 installer"; fail=1; }
+          [ "${#dmg[@]}" -eq 2 ] || { echo "::error::Expected 2 macOS DMGs (x64 + arm64), found ${#dmg[@]}"; fail=1; }
+          [ "${#appimage[@]}" -ge 1 ] || { echo "::error::Missing Linux x64 AppImage"; fail=1; }
+          [ "${fail}" -eq 0 ] || exit 1
+          ls -l artifacts
+
+      - name: Create release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.verify.outputs.version }}
+          TAG: ${{ needs.verify.outputs.tag }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(artifacts/*.exe artifacts/*.dmg artifacts/*.AppImage)
+          if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
+            target=""
+          else
+            target="--target ${{ github.sha }}"
+          fi
+          cat > notes.md <<'EOF'
+          # Quiz App 3.0.0
+
+          Quiz App 3.0.0 �???�本??
+          ## ?�次?�新
+
+          - **?��??��?**：由 Nuxt 3.8 + Vuetify + Prisma + tRPC ?��???Nuxt 4 + ?��?設�?系統 + `node:sqlite` + ?�別??IPC，並保�??��?資�??�移轉能?��?          - **?�新 UI/UX**：�??�設計�?介面?��?作�?程�?題庫?�考卷?�設定�??��??��???          - **題庫管�??�考卷編輯**：�??��??��??��?籤�?題�?／�??��?章�?篩選?�批次�?作�??�卷?��??��?序、�?亂選?�、逐�?編輯??A4 ?��??�覽??          - **?�學?��?**：MathLive 輸入?�KaTeX 顯示，DOCX ?�出??Word ?��? Office Math（OMML）公式�??��?編輯??          - **OCR 題目辨�?**：本機離線辨識�??�、剪貼簿??PDF 中�??�學?��?，�? CPU ?��???          - **資�??�份?��???*：�?份�??��??��?�?JSON ?�入?�出，�???Prisma `questions.db` ?��?移�?（�?始�??��?份�???
+          ## 下�?
+
+          - **Windows（x64�?*：`quiz-app-nuxt Setup 3.0.0.exe`（NSIS 安�?程�?�?          - **macOS（Intel x64�?*：`quiz-app-nuxt-3.0.0-x64.dmg`
+          - **macOS（Apple Silicon arm64�?*：`quiz-app-nuxt-3.0.0-arm64.dmg`
+          - **Linux（x64�?*：`quiz-app-nuxt-3.0.0.AppImage`
+
+          ## 安�?注�?事�?
+
+          - ?��?安�?�?*?�簽�?*?�Windows ?�能顯示 SmartScreen 警�?（選?�「更多�?訊」�??��?要執行」�?；macOS ?�能�?Gatekeeper ?��?（在 Finder �?App ?�右???�「�??�」�??�於?�系統設�????��?權�?安全?�」�?許�???          - 資�?保�??��?平台?��??��?式�??�目?��??��?安�?不�?覆�??��?題庫；�?級�?仍建議�??�份??          - OCR 模�?第�?次辨識�??��?載入，�??�用??OCR 模�?資�???          - macOS ?�?��??��?對�??��?（Intel ??Apple Silicon）�? DMG??          - Linux AppImage ?�??`chmod +x` ?�能?��???
+          作者�??�米
+          EOF
+          gh release create "${TAG}" "${files[@]}" \
+            --title "Quiz App ${VERSION}" \
+            --notes-file notes.md \
+            --verify-tag=false \
+            ${target}

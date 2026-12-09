@@ -2,6 +2,8 @@
 
 給老師使用的出題工具：題庫管理、數學公式輸入、**本機離線 OCR**，以及可自訂版面的考卷產生器（DOCX，含 Word 原生 Office Math 公式）。
 
+目前版本：**3.0.0**（下載安裝檔請見 [GitHub Releases](https://github.com/corn323/quiz-app-nuxt/releases)）。
+
 > 3.0 版將原本的 Nuxt 3.8 + Vuetify + Prisma + tRPC 架構重構為 Nuxt 4 + 自訂設計系統 + `node:sqlite` + 型別化 IPC，並保留舊版資料的完整移轉能力。
 
 ## 主要功能
@@ -57,6 +59,19 @@ tests/               Vitest 單元／整合測試
 resources/ocr/       OCR 模型與 manifest（模型檔不進版控）
 ```
 
+## 安裝
+
+從 [GitHub Releases](https://github.com/corn323/quiz-app-nuxt/releases) 下載對應平台的安裝檔：
+
+| 平台 | 檔案 | 說明 |
+|---|---|---|
+| Windows x64 | `quiz-app-nuxt Setup 3.0.0.exe` | NSIS 安裝程式，可選擇安裝目錄 |
+| macOS Intel x64 | `quiz-app-nuxt-3.0.0-x64.dmg` | Intel 處理器 |
+| macOS Apple Silicon arm64 | `quiz-app-nuxt-3.0.0-arm64.dmg` | M 系列晶片 |
+| Linux x64 | `quiz-app-nuxt-3.0.0.AppImage` | 需先 `chmod +x` |
+
+安裝檔目前**未簽章**：Windows 可能顯示 SmartScreen 警告，macOS 可能被 Gatekeeper 阻擋（右鍵「打開」或在系統設定中允許）。安裝或升級前建議先備份題庫資料。
+
 ## 資料位置與版本升級
 
 - 題庫、考卷、範本、備份與 OCR 模型都保存在 Electron 的 `userData` 目錄，不會上傳到伺服器。
@@ -80,9 +95,11 @@ pnpm lint           # ESLint
 pnpm test           # Vitest
 pnpm build:renderer # nuxt generate → .output/public
 pnpm build:electron # esbuild → dist-electron/
-pnpm build          # 上述兩者＋electron-builder（NSIS 安裝檔）
-pnpm pack           # 只產生 dist/win-unpacked（不建立安裝檔）
+pnpm build          # 上述兩者＋electron-builder（依目前平台產生安裝檔）
+pnpm pack           # 只產生 dist/win-unpacked 等未封裝目錄（不建立安裝檔）
 ```
+
+CI：`.github/workflows/ci.yml` 在 push 與 PR 至 `main` 時執行 typecheck、lint、test；`.github/workflows/release.yml` 在推送 `v*` Tag 時於 Windows、macOS、Linux 打包並建立 GitHub Release。
 
 ## OCR 模型
 
