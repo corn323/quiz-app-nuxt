@@ -86,19 +86,27 @@ jobs:
           - os: windows-latest
             label: Windows x64 (NSIS)
             artifact: windows-x64
-            build_args: --win --x64
+            kind: win
+            arch: x64
+            build_args: --win nsis --x64
           - os: macos-latest
             label: macOS x64 (DMG)
             artifact: macos-x64
-            build_args: --mac --x64
+            kind: mac
+            arch: x64
+            build_args: --mac dmg --x64
           - os: macos-latest
             label: macOS arm64 (DMG)
             artifact: macos-arm64
-            build_args: --mac --arm64
+            kind: mac
+            arch: arm64
+            build_args: --mac dmg --arm64
           - os: ubuntu-latest
             label: Linux x64 (AppImage)
             artifact: linux-x64
-            build_args: --linux --x64
+            kind: linux
+            arch: x64
+            build_args: --linux AppImage --x64
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
@@ -157,7 +165,23 @@ jobs:
       - name: Package installer
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-        run: pnpm exec electron-builder ${{ matrix.build_args }} --publish never
+        run: |
+          pnpm exec electron-builder ${{ matrix.build_args }} --publish never
+          node -e "
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const dir = 'dist';
+          const [kind, arch] = process.argv.slice(1);
+          const ext = { mac: '.dmg', win: '.exe', linux: '.AppImage' }[kind];
+          for (const name of fs.readdirSync(dir)) {
+            const base = path.basename(name, ext);
+            if (path.extname(name) !== ext || /-(x64|arm64|ia32|armv7l|universal)$/.test(base)) continue;
+            const from = path.join(dir, name);
+            const to = path.join(dir, name.slice(0, -ext.length) + '-' + arch + ext);
+            fs.renameSync(from, to);
+            console.log('renamed', from, '->', to);
+          }
+          " ${{ matrix.kind }} ${{ matrix.arch }}
 
       - name: Verify artifacts
         shell: bash
